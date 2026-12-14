@@ -16,12 +16,14 @@ export default function ScrollGlide() {
     function onWheel(event: WheelEvent) {
       cancelGlide()
       if (reducedMotion.matches || event.defaultPrevented || event.ctrlKey || event.shiftKey ||
-        event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
+        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
         root.classList.contains(SCROLL_LOCK_CLASS)) return
 
       const startY = window.scrollY
       const direction = Math.sign(event.deltaY)
-      const distance = Math.min(24, Math.max(8, Math.abs(event.deltaY)))
+      const distance = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+        ? Math.min(24, Math.max(8, Math.abs(event.deltaY)))
+        : 24
 
       // Wheel events have no release signal. Wait for native scrolling to settle.
       idleTimer = window.setTimeout(() => {
