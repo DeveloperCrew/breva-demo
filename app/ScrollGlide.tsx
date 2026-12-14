@@ -8,66 +8,60 @@ export default function ScrollGlide() {
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
     const root = document.documentElement
     let idleTimer: number | undefined
-    let finishGlide: (() => void) | undefined
-    let frame = 0
 
     function cancelGlide() {
       window.clearTimeout(idleTimer)
-      window.cancelAnimationFrame(frame)
-      finishGlide = undefined
-    }
-
-    function onScroll() {
-      if (!finishGlide) return
-      window.clearTimeout(idleTimer)
-      idleTimer = window.setTimeout(finishGlide, 24)
     }
 
     function onWheel(event: WheelEvent) {
       cancelGlide()
       if (reducedMotion.matches || event.defaultPrevented || event.ctrlKey || event.shiftKey ||
-        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
+        event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
         root.classList.contains(SCROLL_LOCK_CLASS)) return
 
       const startY = window.scrollY
       const direction = Math.sign(event.deltaY)
-      const delta = Math.abs(event.deltaY)
-      // Browsers expose deltas, but do not identify the input device.
-      const wheel = event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || (Number.isInteger(delta) && delta >= 50)
-      const distance = Math.min(24, Math.max(8, delta))
+      const distance = Math.min(24, Math.max(8, Math.abs(event.deltaY)))
 
-      // Mouse-wheel scrolling can animate after the final wheel event.
-      const glide = () => {
-        cancelGlide()
+      // Wheel events have no release signal. Wait for native scrolling to settle.
+      idleTimer = window.setTimeout(() => {
         if (reducedMotion.matches || root.classList.contains(SCROLL_LOCK_CLASS) ||
           Math.sign(window.scrollY - startY) !== direction) return
-        if (!wheel) {
-          window.scrollBy({ top: direction * distance, behavior: 'smooth' })
-          return
-        }
-
-        const origin = window.scrollY
-        const started = performance.now()
-        function animate(now: number) {
-          if (reducedMotion.matches || root.classList.contains(SCROLL_LOCK_CLASS)) return
-          const progress = Math.min(1, (now - started) / 100)
-          window.scrollTo({ top: origin + direction * 24 * (1 - (1 - progress) ** 3), behavior: 'instant' })
-          if (progress < 1) frame = window.requestAnimationFrame(animate)
-        }
-        frame = window.requestAnimationFrame(animate)
-      }
-      if (wheel) finishGlide = glide
-      idleTimer = window.setTimeout(glide, wheel ? 120 : 55)
+        window.scrollBy({ top: direction * distance, behavior: 'smooth' })
+      }, 55)
     }
 
+    function onMouseWheel(event: WheelEvent) {
+      const mode = event.deltaMode
+      const delta = event.deltaY
+      const legacyDelta = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0
+      // Chromium can report wheel notches in pixels. Require both notch signals.
+      const discrete = mode !== WheelEvent.DOM_DELTA_PIXEL ||
+        (Math.abs(legacyDelta) >= 120 && legacyDelta % 120 === 0 && delta !== 0 && delta % 100 === 0)
+      if (!discrete || reducedMotion.matches || !event.cancelable || event.defaultPrevented ||
+        event.ctrlKey || event.shiftKey || Math.abs(delta) <= Math.abs(event.deltaX) ||
+        root.classList.contains(SCROLL_LOCK_CLASS)) return
+
+      for (const element of event.composedPath()) {
+        if (element === document.body || element === root) break
+        if (element instanceof HTMLElement && element.scrollHeight > element.clientHeight &&
+          /auto|scroll/.test(getComputedStyle(element).overflowY)) return
+      }
+
+      const pixels = mode === WheelEvent.DOM_DELTA_LINE ? delta * 20 :
+        mode === WheelEvent.DOM_DELTA_PAGE ? delta * root.clientHeight : delta
+      event.preventDefault()
+      window.scrollBy({ top: pixels + Math.sign(delta) * 20, behavior: 'smooth' })
+    }
+
+    window.addEventListener('wheel', onMouseWheel, { passive: false })
     window.addEventListener('wheel', onWheel, { passive: true })
-    window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('pointerdown', cancelGlide)
     window.addEventListener('keydown', cancelGlide)
     return () => {
       cancelGlide()
+      window.removeEventListener('wheel', onMouseWheel)
       window.removeEventListener('wheel', onWheel)
-      window.removeEventListener('scroll', onScroll)
       window.removeEventListener('pointerdown', cancelGlide)
       window.removeEventListener('keydown', cancelGlide)
     }
